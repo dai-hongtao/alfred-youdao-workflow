@@ -1,320 +1,189 @@
 # -*- coding: utf-8 -*-
+"""Youdao Script Filter entry point (compatible with Python 2.7 and 3.x)."""
+from __future__ import print_function
 
-from workflow import Workflow3, web
-import sentry_sdk
-import os
-import json
-import uuid
 import hashlib
-import time
+import json
+import os
 import sys
-reload(sys)
-sys.setdefaultencoding('utf8')
+import tempfile
+import time
+import uuid
 
-YOUDAO_DEFAULT_KEYFROM = ('whyliam-wf-1', 'whyliam-wf-2', 'whyliam-wf-3',
-                          'whyliam-wf-4', 'whyliam-wf-5', 'whyliam-wf-6',
-                          'whyliam-wf-7', 'whyliam-wf-8', 'whyliam-wf-9',
-                          'whyliam-wf-10', 'whyliam-wf-11')
+try:
+    from urllib.parse import urlencode
+    from urllib.request import urlopen
+except ImportError:  # Python 2
+    from urllib import urlencode
+    from urllib2 import urlopen
 
-YOUDAO_DEFAULT_KEY = (2002493135, 2002493136, 2002493137,
-                      2002493138, 2002493139, 2002493140,
-                      2002493141, 2002493142, 2002493143,
-                      1947745089, 1947745090)
+try:
+    text_type = unicode
+except NameError:
+    text_type = str
 
-ERRORCODE_DICT = {
-    "101": "缺少必填的参数，出现这个情况还可能是et的值和实际加密方式不对应",
-    "102": "不支持的语言类型",
-    "103": "翻译文本过长",
-    "104": "不支持的API类型",
-    "105": "不支持的签名类型",
-    "106": "不支持的响应类型",
-    "107": "不支持的传输加密类型",
-    "108": "appKey无效，注册账号， 登录后台创建应用和实例并完成绑定，可获得应用ID和密钥等信息，其中应用ID就是appKey（ 注意不是应用密钥）",
-    "109": "batchLog格式不正确",
-    "110": "无相关服务的有效实例",
-    "111": "开发者账号无效",
-    "113": "q不能为空",
-    "201": "解密失败，可能为DES,BASE64,URLDecode的错误",
-    "202": "签名检验失败",
-    "203": "访问IP地址不在可访问IP列表",
-    "205": "请求的接口与应用的平台类型不一致，如有疑问请参考[入门指南]()",
-    "206": "因为时间戳无效导致签名校验失败",
-    "207": "重放请求",
-    "301": "辞典查询失败",
-    "302": "翻译查询失败",
-    "303": "服务端的其它异常",
-    "401": "账户已经欠费停",
-    "411": "访问频率受限,请稍后访问",
-    "412": "长请求过于频繁，请稍后访问",
-    "500": "有道翻译失败"
+API_URL = 'https://openapi.youdao.com/api'
+DEBOUNCE_SECONDS = 0.45
+ERRORS = {
+    '101': '缺少必填参数', '102': '不支持的语言类型', '103': '翻译文本过长',
+    '108': 'appKey 无效', '110': '无有效服务实例', '111': '开发者账号无效',
+    '113': 'q 不能为空', '202': '签名校验失败', '203': '访问 IP 不在白名单中',
+    '205': '应用平台类型不匹配', '206': '时间戳无效', '207': '重复请求',
+    '401': '账户欠费或停用', '411': '访问频率受限，请稍后再试',
+    '412': '长请求过于频繁，请稍后再试', '500': '有道翻译服务失败',
 }
 
-ICON_DEFAULT = 'icon.png'
-ICON_PHONETIC = 'icon_phonetic.png'
-ICON_BASIC = 'icon_basic.png'
-ICON_WEB = 'icon_web.png'
-ICON_UPDATE = 'icon_update.png'
-ICON_ERROR = 'icon_error.png'
+
+def to_text(value):
+    if isinstance(value, text_type):
+        return value
+    return value.decode('utf-8')
 
 
-def init_sentry():
-    # 收集错误信息
-    if os.getenv('sentry', 'False').strip():
-        sentry_sdk.init(
-            "https://4d5a5b1f2e68484da9edd9076b86e9b7@sentry.io/1500348")
-        with sentry_sdk.configure_scope() as scope:
-            scope.set_tag("version", wf.version)
+def json_stdout(payload):
+    data = json.dumps(payload, ensure_ascii=False)
+    if sys.version_info[0] < 3:
+        data = data.encode('utf-8')
+    sys.stdout.write(data)
 
 
-def sentry_message(msg):
-    if os.getenv('sentry', 'False').strip():
-        sentry_sdk.capture_message(msg)
+def item(title, subtitle='', arg='', icon='icon.png', valid=True):
+    return {'title': title, 'subtitle': subtitle, 'arg': arg,
+            'valid': valid, 'icon': {'path': icon}}
 
 
-def get_youdao_url(query):
-    # 构建有道翻译URL
-    import random
-
-    zhiyun_id = os.getenv('zhiyun_id', '').strip()
-    zhiyun_key = os.getenv('zhiyun_key', '').strip()
-    if zhiyun_id and zhiyun_key:
-        url = get_youdao_new_url(query, zhiyun_id, zhiyun_key)
-    else:
-        youdao_keyfrom = os.getenv('youdao_keyfrom', '').strip()
-        youdao_key = os.getenv('youdao_key', '').strip()
-        if not youdao_keyfrom or not youdao_key:
-            i = random.randrange(0, 11, 1)
-            youdao_keyfrom = YOUDAO_DEFAULT_KEYFROM[i]
-            youdao_key = YOUDAO_DEFAULT_KEY[i]
-        url = get_youdao_old_url(query, youdao_keyfrom, youdao_key)
-    wf.logger.debug(url)
-    return url
+def cache_dir():
+    path = os.getenv('alfred_workflow_cache')
+    if not path:
+        path = os.path.join(tempfile.gettempdir(), 'whyliam.workflows.youdao')
+    if not os.path.isdir(path):
+        try:
+            os.makedirs(path)
+        except OSError:
+            pass
+    return path
 
 
-def get_youdao_old_url(query, youdao_keyfrom, youdao_key):
-    import urllib
-
-    query = urllib.quote(str(query))
-    url = 'http://fanyi.youdao.com/openapi.do?' + \
-        'keyfrom=' + str(youdao_keyfrom) + \
-        '&key=' + str(youdao_key) + \
-        '&type=data&doctype=json&version=1.1&q=' + query
-    return url
-
-
-def encrypt(signStr):
-    hash_algorithm = hashlib.sha256()
-    hash_algorithm.update(signStr.encode('utf-8'))
-    return hash_algorithm.hexdigest()
-
-
-def truncate(q):
-    if q is None:
-        return None
-    size = len(q)
-    return q if size <= 20 else q[0:10] + str(size) + q[size - 10:size]
-
-
-def get_youdao_new_url(query, zhiyun_id, zhiyun_key):
-    import urllib
-    import hashlib
-    import uuid
-
-    curtime = str(int(time.time()))
-    salt = str(uuid.uuid1())
-    signStr = zhiyun_id + truncate(query) + salt + curtime + zhiyun_key
-    sign = encrypt(signStr)
-
-    url = 'https://openapi.youdao.com/api' + \
-        '?appKey=' + str(zhiyun_id) + \
-        '&salt=' + str(salt) + \
-        '&sign=' + str(sign) + \
-        '&q=' + urllib.quote(str(query)) + \
-        '&from=auto' + \
-        '&to=auto' + \
-        '&signType=v3' + \
-        '&curtime=' + curtime
-    return url
-
-
-def fetch_translation(query):
-    # 获取翻译数据
-    url = get_youdao_url(query)
+def atomic_write(path, value):
+    temporary = '%s.%s' % (path, uuid.uuid4().hex)
+    with open(temporary, 'w') as handle:
+        handle.write(value)
     try:
-        rt = web.get(url).json()
-        return rt
-    except:
-        rt = {}
-        rt['errorCode'] = "500"
-        return rt
-    else:
-        rt = {}
-        rt['errorCode'] = "500"
-        return rt
+        os.rename(temporary, path)
+    except OSError:
+        try:
+            os.remove(path)
+        except OSError:
+            pass
+        os.rename(temporary, path)
 
 
-def save_history_data(query, title, arg, ICON_DEFAULT):
-    jsonData = '{"title": "%s", "subtitle": "%s", "arg": "%s", \
-        "icon": "%s"}\n' % (query, title, arg, ICON_DEFAULT)
-    with open('history.log', 'a') as file:
-        file.write(jsonData)
-
-
-def get_history_data():
-    with open('history.log', 'r') as file:
-        for line in file.readlines()[-1:-10:-1]:
-            line = json.loads(line)
-            wf.add_item(
-                title=line['title'], subtitle=line['subtitle'],
-                arg=line['arg'], valid=True, icon=line['icon'])
-
-
-def is_expired():
-    # 检查更新
-    if wf.update_available:
-        arg = ['', '', '', '', 'update']
-        arg = '$%'.join(arg)
-        wf.add_item(
-            title='马上更新', subtitle='有新版本更新', arg=arg,
-            valid=True, icon=ICON_UPDATE)
-
-        arg = ['', '', '', '', 'not_update']
-        arg = '$%'.join(arg)
-        wf.add_item(
-            title='暂不更新', subtitle='有新版本更新', arg=arg,
-            valid=True, icon=ICON_ERROR)
-        wf.send_feedback()
-        return True
-    return False
-
-
-def is_English(query):
-    # 检查英文翻译中文
-    import re
-
-    if re.search(ur"[\u4e00-\u9fa5]+", query):
+def is_latest_query(query):
+    """Only the final keystroke after a short idle period reaches Youdao."""
+    marker = os.path.join(cache_dir(), 'latest-query')
+    token = '%s\t%s' % (uuid.uuid4().hex, query)
+    atomic_write(marker, token)
+    time.sleep(DEBOUNCE_SECONDS)
+    try:
+        with open(marker, 'r') as handle:
+            return handle.read() == token
+    except IOError:
         return False
-    return True
 
 
-def add_translation(query, isEnglish, rt):
-    # 翻译结果
-    subtitle = '翻译结果'
-    translations = rt["translation"]
-    for title in translations:
-        arg = [query, title, query, '', ''] if isEnglish else [
-            query, title, title, '', '']
-        arg = '$%'.join(arg)
-
-        save_history_data(query, title, arg, ICON_DEFAULT)
-
-        wf.add_item(
-            title=title, subtitle=subtitle, arg=arg,
-            valid=True, icon=ICON_DEFAULT)
+def truncate(query):
+    return query if len(query) <= 20 else query[:10] + str(len(query)) + query[-10:]
 
 
-def add_phonetic(query, isEnglish, rt):
-    # 发音
-    if u'basic' in rt.keys():
-        if rt["basic"] is not None:
-            if rt["basic"].get("phonetic"):
-                title = ""
-                if rt["basic"].get("us-phonetic"):
-                    title += ("[美: " + rt["basic"]["us-phonetic"] + "] ")
-                if rt["basic"].get("uk-phonetic"):
-                    title += ("[英: " + rt["basic"]["uk-phonetic"] + "] ")
-                title = title if title else "[" + rt["basic"]["phonetic"] + "]"
-                subtitle = '有道发音'
-                arg = [query, title, query, '', ''] if isEnglish else [
-                    query, title, '', query, '']
-                arg = '$%'.join(arg)
-                wf.add_item(
-                    title=title, subtitle=subtitle, arg=arg,
-                    valid=True, icon=ICON_PHONETIC)
+def request_translation(query):
+    app_id = os.getenv('zhiyun_id', '').strip()
+    app_key = os.getenv('zhiyun_key', '').strip()
+    if not app_id or not app_key:
+        return {'errorCode': '108'}
+    salt = str(uuid.uuid4())
+    curtime = str(int(time.time()))
+    sign_source = app_id + truncate(query) + salt + curtime + app_key
+    sign = hashlib.sha256(sign_source.encode('utf-8')).hexdigest()
+    params = {'q': query, 'from': 'auto', 'to': 'auto', 'appKey': app_id,
+              'salt': salt, 'sign': sign, 'signType': 'v3', 'curtime': curtime}
+    try:
+        response = urlopen(API_URL + '?' + urlencode(params), timeout=10)
+        return json.loads(to_text(response.read()))
+    except Exception:
+        return {'errorCode': '500'}
 
 
-def add_explains(query, isEnglish, rt):
-    # 简明释意
-    if u'basic' in rt.keys():
-        if rt["basic"] is not None:
-            for i in range(len(rt["basic"]["explains"])):
-                title = rt["basic"]["explains"][i]
-                subtitle = '简明释意'
-                arg = [query, title, query, '', ''] if isEnglish else [
-                    query, title, '', title, '']
-                arg = '$%'.join(arg)
-                wf.add_item(
-                    title=title, subtitle=subtitle, arg=arg,
-                    valid=True, icon=ICON_PHONETIC)
+def history_path():
+    return os.path.join(cache_dir(), 'history.jsonl')
 
 
-def add_web_translation(query, isEnglish, rt):
-  # 网络翻译
-    if u'web' in rt.keys():
-        if rt["web"] is not None:
-            for i in range(len(rt["web"])):
-                titles = rt["web"][i]["value"]
-                for title in titles:
-                    subtitle = '网络翻译: ' + rt["web"][i]["key"]
-
-                    if isEnglish:
-                        key = ''.join(rt["web"][i]["key"])
-                        arg = [query, title, key, '', '']
-                    else:
-                        value = ' '.join(rt["web"][i]["value"])
-                        arg = [query, title, title, '', '']
-
-                    arg = '$%'.join(arg)
-                    wf.add_item(
-                        title=title, subtitle=subtitle,
-                        arg=arg, valid=True, icon=ICON_WEB)
+def add_history(query, title, arg):
+    try:
+        record = json.dumps({'query': query, 'title': title, 'arg': arg}, ensure_ascii=False) + '\n'
+        if sys.version_info[0] < 3:
+            record = record.encode('utf-8')
+        with open(history_path(), 'a') as handle:
+            handle.write(record)
+    except IOError:
+        pass
 
 
-def main(wf):
-    if is_expired():
+def history_items():
+    try:
+        with open(history_path(), 'r') as handle:
+            rows = handle.readlines()[-10:]
+    except IOError:
+        return []
+    return [item(row['title'], '历史查询: ' + row['query'], row['arg'])
+            for row in (json.loads(line) for line in reversed(rows))]
+
+
+def is_english(query):
+    return not any(u'\u4e00' <= char <= u'\u9fff' for char in query)
+
+
+def results(query, response):
+    code = str(response.get('errorCode', '500'))
+    if code != '0':
+        return [item(code + ' ' + ERRORS.get(code, '有道翻译失败'), icon='icon_error.png')]
+    english = is_english(query)
+    output = []
+    for translation in response.get('translation', []):
+        translation = to_text(translation)
+        arg = '$%'.join([query, translation, query if english else translation, '', ''])
+        add_history(query, translation, arg)
+        output.append(item(translation, '翻译结果', arg))
+    basic = response.get('basic') or {}
+    phonetic = basic.get('us-phonetic') or basic.get('uk-phonetic') or basic.get('phonetic')
+    if phonetic:
+        title = '[%s]' % to_text(phonetic)
+        arg = '$%'.join([query, title, query if english else '', '' if english else query, ''])
+        output.append(item(title, '有道发音', arg, 'icon_phonetic.png'))
+    for explain in basic.get('explains', [])[:8]:
+        explain = to_text(explain)
+        arg = '$%'.join([query, explain, query if english else '', explain if not english else '', ''])
+        output.append(item(explain, '简明释意', arg, 'icon_phonetic.png'))
+    for web in response.get('web') or []:
+        for value in web.get('value', [])[:3]:
+            value = to_text(value)
+            arg = '$%'.join([query, value, query if english else value, '', ''])
+            output.append(item(value, '网络翻译: ' + to_text(web.get('key', '')), arg, 'icon_web.png'))
+    return output or [item('没有找到翻译结果', icon='icon_error.png')]
+
+
+def main():
+    query = to_text(sys.argv[1]).strip() if len(sys.argv) > 1 else u''
+    if query == '*':
+        json_stdout({'items': history_items()})
         return
-
-    query = wf.args[0].strip()
-    if not isinstance(query, unicode):
-        query = query.decode('utf8')
-
-    if query == "*":
-        get_history_data()
-    else:
-        rt = fetch_translation(query)
-        errorCode = str(rt.get("errorCode"))
-
-        if ERRORCODE_DICT.has_key(errorCode):
-            arg = ['', '', '', '', 'error']
-            arg = '$%'.join(arg)
-            wf.add_item(
-                title=errorCode+" "+ERRORCODE_DICT[errorCode],
-                subtitle='', arg=arg,
-                valid=True, icon=ICON_ERROR)
-
-        elif errorCode == "0":
-            isEnglish = is_English(query)
-            add_translation(query, isEnglish, rt)
-            add_phonetic(query, isEnglish, rt)
-            add_explains(query, isEnglish, rt)
-            add_web_translation(query, isEnglish, rt)
-
-        else:
-            sentry_message(str(rt))
-            title = '有道也翻译不出来了'
-            subtitle = '尝试一下去网站搜索'
-            arg = [query, ' ', ' ', ' ']
-            arg = '$%'.join(arg)
-            wf.add_item(
-                title=title, subtitle=subtitle, arg=arg,
-                valid=True, icon=ICON_DEFAULT)
-    wf.send_feedback()
+    if not query:
+        json_stdout({'items': []})
+        return
+    if not is_latest_query(query):
+        json_stdout({'items': []})
+        return
+    json_stdout({'items': results(query, request_translation(query))})
 
 
 if __name__ == '__main__':
-    wf = Workflow3(update_settings={
-        'github_slug': 'whyliam/whyliam.workflows.youdao',
-        'frequency': 7
-    })
-    init_sentry()
-    sys.exit(wf.run(main))
+    main()

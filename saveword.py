@@ -1,16 +1,19 @@
 # -*- coding: utf-8 -*-
+from __future__ import print_function
+
 import sys,os
 import re
 import json
-import cookielib, urllib2, urllib
+try:
+    import cookielib
+    import urllib2
+    import urllib
+except ImportError:
+    import http.cookiejar as cookielib
+    import urllib.request as urllib2
+    import urllib.parse as urllib
 import hashlib
 import logging
-
-from workflow import Workflow3
-
-reload(sys)
-sys.setdefaultencoding('utf8')
-
 
 class SmartRedirectHandler(urllib2.HTTPRedirectHandler):
     def http_error_302(self, req, fp, code, msg, headers):
@@ -64,6 +67,8 @@ class SaveWord(object):
             'password'  : self.password,
             'savelogin' : '1',
         })
+        if sys.version_info[0] >= 3:
+            login_data = login_data.encode('utf-8')
         response = self.opener.open('https://logindict.youdao.com/login/acc/login', login_data)
         if response.headers.get('Set-Cookie') != None:
             if response.headers.get('Set-Cookie').find(self.username) > -1:
@@ -84,6 +89,8 @@ class SaveWord(object):
         self.opener.addheaders = fake_header + [
             ('Referer', 'http://dict.youdao.com/wordbook/wordlist'),
         ]
+        if sys.version_info[0] >= 3:
+            post_data = post_data.encode('utf-8')
         response = self.opener.open('http://dict.youdao.com/wordbook/wordlist?action=add', post_data)
         return response.headers.get('Location') == 'http://dict.youdao.com/wordbook/wordlist'
 
@@ -112,8 +119,8 @@ class SaveWord(object):
             f = open(self.localfile,'w')
             f.write(self.generateWordBook(source_xml))
             f.close()
-        except Exception,e:
-            return e
+        except Exception as error:
+            return error
         return 0
 
     def save(self, wf):
@@ -135,7 +142,7 @@ if __name__ == '__main__':
         filepath = os.path.expanduser(filepath)
 
     m2 = hashlib.md5()
-    m2.update(password)
+    m2.update(password.encode('utf-8'))
     password_md5 = m2.hexdigest()
 
     item = {
@@ -147,5 +154,4 @@ if __name__ == '__main__':
 
     saver = SaveWord(username, password_md5 , filepath, item)
 
-    wf = Workflow3()
-    sys.exit(wf.run(saver.save))
+    saver.save(None)

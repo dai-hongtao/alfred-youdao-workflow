@@ -132,7 +132,7 @@
 				<key>escaping</key>
 				<integer>35</integer>
 				<key>script</key>
-				<string>/usr/bin/python splitargs.py "{query}" "search"</string>
+				<string>/bin/sh run-python splitargs.py "{query}" "search"</string>
 				<key>scriptargtype</key>
 				<integer>0</integer>
 				<key>scriptfile</key>
@@ -174,7 +174,7 @@
 				<key>escaping</key>
 				<integer>35</integer>
 				<key>script</key>
-				<string>/usr/bin/python splitargs.py "{query}" "pronounce"</string>
+				<string>/bin/sh run-python splitargs.py "{query}" "pronounce"</string>
 				<key>scriptargtype</key>
 				<integer>0</integer>
 				<key>scriptfile</key>
@@ -215,7 +215,7 @@
 				<key>runningsubtext</key>
 				<string>正在获取中...</string>
 				<key>script</key>
-				<string>/usr/bin/python youdao.py "{query}"</string>
+				<string>/bin/sh run-python youdao.py "{query}"</string>
 				<key>scriptargtype</key>
 				<integer>0</integer>
 				<key>scriptfile</key>
@@ -261,7 +261,7 @@
 				<key>escaping</key>
 				<integer>32</integer>
 				<key>script</key>
-				<string>/usr/bin/python splitargs.py "{query}" "copy"</string>
+				<string>/bin/sh run-python splitargs.py "{query}" "copy"</string>
 				<key>scriptargtype</key>
 				<integer>0</integer>
 				<key>scriptfile</key>
@@ -284,7 +284,7 @@
 				<key>escaping</key>
 				<integer>32</integer>
 				<key>script</key>
-				<string>/usr/bin/python splitargs.py "{query}" "copy"</string>
+				<string>/bin/sh run-python splitargs.py "{query}" "copy"</string>
 				<key>scriptargtype</key>
 				<integer>0</integer>
 				<key>scriptfile</key>
@@ -355,7 +355,7 @@
 				<key>escaping</key>
 				<integer>38</integer>
 				<key>script</key>
-				<string>/usr/bin/python saveword.py "{query}"</string>
+				<string>/bin/sh run-python saveword.py "{query}"</string>
 				<key>scriptargtype</key>
 				<integer>0</integer>
 				<key>scriptfile</key>
@@ -393,7 +393,7 @@
 		</dict>
 	</array>
 	<key>readme</key>
-	<string>有道翻译 Workflow v2.2.3
+	<string>有道翻译 Workflow v2.2.4
 
 默认快捷键 yd, 查看翻译结果。
 
@@ -526,7 +526,7 @@
 		<string>zhiyun_key</string>
 	</array>
 	<key>version</key>
-	<string>2.2.3</string>
+	<string>2.2.4</string>
 	<key>webaddress</key>
 	<string>https://github.com/whyliam/whyliam.workflows.youdao</string>
 </dict>

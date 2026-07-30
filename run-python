@@ -1,0 +1,10 @@
+#!/bin/sh
+# Prefer Python 3, but retain compatibility with Macs that only provide Python 2.
+if command -v python3 >/dev/null 2>&1; then
+    exec python3 "$@"
+fi
+if command -v python >/dev/null 2>&1; then
+    exec python "$@"
+fi
+echo 'Python 3 or Python 2 is required by this workflow.' >&2
+exit 127

@@ -1,6 +1,9 @@
 # whyliam.workflows.youdao
 
-## 有道翻译 workflow v2.2.3
+> Note: This fork runs on Python 2.7 and Python 3. It also debounces Script Filter
+> input for 450 ms, so only the final query after you pause typing is sent to Youdao.
+
+## 有道翻译 workflow v2.2.4
 
 默认快捷键 `yd`，查看翻译结果。
 
